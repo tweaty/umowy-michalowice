@@ -55,6 +55,11 @@
   table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
   th, td { border-bottom: 1px solid var(--border); padding: 10px 10px; text-align: left; vertical-align: top; }
   td { overflow-wrap: anywhere; }
+  .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin-top: 14px; font-size: 13px; color: var(--muted); }
+  .pager button { margin: 0; min-width: 36px; }
+  .pager span:last-child { flex-basis: 100%; text-align: center; }
+  .pager button.on { background: #6366f1; color: #fff; border-color: transparent; }
+  .pager button:disabled { opacity: .4; cursor: default; }
   th { background: var(--card); cursor: pointer; position: sticky; top: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; user-select: none; }
   tbody tr:hover td { background: var(--accent-soft); }
   td.num { text-align: right; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -156,6 +161,7 @@
     <h2>Umowy</h2>
     <div id="selInfo"></div>
     <table id="tbl"><thead></thead><tbody></tbody></table>
+    <div class="pager" id="pager"></div>
   </section>
 </main>
 <script>
@@ -249,6 +255,7 @@ function aggregate(rows, dim, ser) {
   return { groups, serList, val, hidden: TIME.has(dim) ? 0 : Math.max(0, hidden) };
 }
 
+let page = 0; const PS = 50;
 function color(i) { return COLORS[i % COLORS.length]; }
 
 function drawBar(a, W) {
@@ -314,7 +321,7 @@ function drawLine(a, W) {
   return s + '</svg>';
 }
 
-function render() {
+function render(keepPage) {
   const rows = filtered(), dim = $('dim').value, ser = $('type').value === 'pie' ? '' : $('series').value;
   const a = aggregate(rows, dim, ser), W = $('chart').clientWidth || 900;
   const sum = rows.reduce((s, d) => s + d.wartosc, 0), top = rows.reduce((m, d) => d.wartosc > m ? d.wartosc : m, 0);
@@ -327,8 +334,20 @@ function render() {
   $('chart').innerHTML = !a.groups.length ? '<p>Brak danych.</p>' :
     $('type').value === 'pie' ? drawPie(a, W) : $('type').value === 'line' ? drawLine(a, W) : drawBar(a, W);
   $('legend').innerHTML = ser && $('type').value !== 'pie' ? a.serList.slice(0, 30).map((s, i) => `<span><i style="background:${color(i)}"></i>${esc(s)}</span>`).join('') : '';
-  $('chart').querySelectorAll('[data-k]').forEach(el => el.onclick = () => { selected = { dim, k: el.dataset.k }; renderTable(); });
+  $('chart').querySelectorAll('[data-k]').forEach(el => el.onclick = () => { selected = { dim, k: el.dataset.k }; page = 0; renderTable(); });
+  if (keepPage !== true) page = 0;
   renderTable(rows);
+}
+
+function renderPager(n, pages) {
+  const el = $('pager');
+  if (pages <= 1) { el.innerHTML = n ? `<span>${n} umów</span>` : ''; return; }
+  const nums = [...new Set([0, page - 2, page - 1, page, page + 1, page + 2, pages - 1])].filter(i => i >= 0 && i < pages).sort((a, b) => a - b);
+  let h = `<button data-p="${page - 1}" ${page ? '' : 'disabled'}>‹</button>`, prev = -1;
+  nums.forEach(i => { if (i - prev > 1) h += '<span>…</span>'; h += `<button data-p="${i}" class="${i === page ? 'on' : ''}">${i + 1}</button>`; prev = i; });
+  h += `<button data-p="${page + 1}" ${page < pages - 1 ? '' : 'disabled'}>›</button><span>${page * PS + 1}–${Math.min(n, page * PS + PS)} z ${n}</span>`;
+  el.innerHTML = h;
+  el.querySelectorAll('button[data-p]').forEach(b => b.onclick = () => { page = +b.dataset.p; renderTable(); $('tbl').closest('.card').scrollIntoView({ behavior: 'smooth' }); });
 }
 
 function renderTable(rows) {
@@ -336,14 +355,15 @@ function renderTable(rows) {
   if (selected && selected.dim === $('dim').value) rows = rows.filter(d => keys(d, selected.dim).includes(selected.k));
   else selected = null;
   $('selInfo').innerHTML = selected ? `<span class="sel">Tabela: ${esc(DIMS[selected.dim])} = <b>${esc(selected.k)}</b> (${rows.length}) <a href="#" id="clr">wyczyść</a></span>` : '<span class="small">Kliknij element wykresu, aby zawęzić tabelę.</span>';
-  if (selected) $('clr').onclick = e => { e.preventDefault(); selected = null; renderTable(); };
+  if (selected) $('clr').onclick = e => { e.preventDefault(); selected = null; page = 0; renderTable(); };
   const cols = [['dataZawarcia', 'Data'], ['numerUmowy', 'Nr'], ['przedmiot', 'Przedmiot'], ['kontrahent', 'Kontrahent'], ['kategoria', 'Kategoria'], ['miejscowosc', 'Miejscowość'], ['wartosc', 'Wartość (zł)']];
   const sk = d => sortCol === 'wartosc' ? d.wartosc : sortCol === 'dataZawarcia' ? d.dataZawarcia.split('.').reverse().join('') : String(d[sortCol]);
   rows = [...rows].sort((x, y) => { const a = sk(x), b = sk(y); return (a < b ? -1 : a > b ? 1 : 0) * (sortDesc ? -1 : 1); });
   $('tbl').tHead.innerHTML = '<tr>' + cols.map(c => `<th data-c="${c[0]}">${c[1]}${sortCol === c[0] ? (sortDesc ? ' ▼' : ' ▲') : ''}</th>`).join('') + '</tr>';
-  $('tbl').tHead.querySelectorAll('th').forEach(th => th.onclick = () => { sortDesc = sortCol === th.dataset.c ? !sortDesc : true; sortCol = th.dataset.c; renderTable(); });
-  $('tbl').tBodies[0].innerHTML = rows.slice(0, 300).map(d => `<tr><td data-l="Data">${d.dataZawarcia}</td><td data-l="Nr"><a href="https://rejestrumow.gov.pl/umowa/${d.idUmowy}" target="_blank">${esc(d.numerUmowy)}</a></td><td data-l="Przedmiot">${esc(d.przedmiot)}</td><td data-l="Kontrahent">${esc(d.kontrahent)}</td><td data-l="Kategoria">${esc(d.kategoria)}</td><td data-l="Miejscowość">${esc(locs(d).join(', '))}</td><td data-l="Wartość" class="num">${fmt(d.wartosc)} zł</td></tr>`).join('') +
-    (rows.length > 300 ? `<tr><td colspan="7" class="small">… pokazano 300 z ${rows.length}</td></tr>` : '');
+  $('tbl').tHead.querySelectorAll('th').forEach(th => th.onclick = () => { sortDesc = sortCol === th.dataset.c ? !sortDesc : true; sortCol = th.dataset.c; page = 0; renderTable(); });
+  const pages = Math.max(1, Math.ceil(rows.length / PS)); page = Math.min(page, pages - 1);
+  $('tbl').tBodies[0].innerHTML = rows.slice(page * PS, page * PS + PS).map(d => `<tr><td data-l="Data">${d.dataZawarcia}</td><td data-l="Nr"><a href="https://rejestrumow.gov.pl/umowa/${d.idUmowy}" target="_blank">${esc(d.numerUmowy)}</a></td><td data-l="Przedmiot">${esc(d.przedmiot)}</td><td data-l="Kontrahent">${esc(d.kontrahent)}</td><td data-l="Kategoria">${esc(d.kategoria)}</td><td data-l="Miejscowość">${esc(locs(d).join(', '))}</td><td data-l="Wartość" class="num">${fmt(d.wartosc)} zł</td></tr>`).join('');
+  renderPager(rows.length, pages);
 }
 
 fillOptions();
@@ -362,7 +382,7 @@ document.querySelectorAll('[data-all],[data-none]').forEach(b => b.onclick = () 
 });
 $('fLoc').addEventListener('change', render);
 let lastW = window.innerWidth;
-window.addEventListener('resize', () => { if (window.innerWidth !== lastW) { lastW = window.innerWidth; render(); } });
+window.addEventListener('resize', () => { if (window.innerWidth !== lastW) { lastW = window.innerWidth; render(true); } });
 render();
 </script>
 </body>
