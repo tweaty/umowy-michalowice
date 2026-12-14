@@ -2,6 +2,7 @@
 <html lang="pl">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Umowy Gminy Michałowice – wykresy</title>
 <style>
   body { font-family: Segoe UI, Arial, sans-serif; margin: 0; display: flex; height: 100vh; color: #1f2328; }
@@ -23,12 +24,33 @@
   .legend span { display: inline-block; margin: 2px 10px 2px 0; font-size: 12px; }
   .legend i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; }
   .sel { background: #ddf4ff; padding: 4px 8px; display: inline-block; border-radius: 4px; }
+  details > summary { display: none; }
+  @media (max-width: 800px) {
+    body { display: block; height: auto; }
+    aside { width: auto; border-right: 0; border-bottom: 1px solid #d0d7de; overflow: visible; font-size: 15px; }
+    details > summary { display: block; cursor: pointer; font-weight: 600; padding: 8px 0 2px; color: #0969da; }
+    select, input[type=text], input[type=number] { padding: 8px; font-size: 16px; }
+    input[type=checkbox] { width: 18px; height: 18px; vertical-align: middle; }
+    .list label { padding: 3px 0; white-space: normal; }
+    button { font-size: 14px; padding: 6px 10px; }
+    main { padding: 10px; }
+    table, tbody, tr, td { display: block; width: 100%; box-sizing: border-box; }
+    thead { display: block; }
+    thead tr { display: flex; flex-wrap: wrap; gap: 4px; border: 0; padding: 0; }
+    thead tr::before { content: "Sortuj:"; font-size: 12px; color: #59636e; align-self: center; }
+    th { position: static; font-size: 12px; border: 1px solid #d0d7de; border-radius: 12px; padding: 3px 8px; }
+    tr { border: 1px solid #d0d7de; border-radius: 6px; margin-bottom: 8px; padding: 6px; }
+    td { border: 0; padding: 2px 0; font-size: 13px; }
+    td::before { content: attr(data-l) ": "; font-weight: 600; color: #59636e; }
+    td.num { text-align: left; font-weight: 600; }
+  }
 </style>
 </head>
 <body>
 <aside>
   <h1>Wykresy umów</h1>
   <div class="small">REGON 013269290 – Gmina Michałowice, rejestrumow.gov.pl</div>
+  <details id="opts" open><summary>☰ Ustawienia i filtry</summary>
 
   <label class="f">Typ wykresu</label>
   <select id="type">
@@ -73,6 +95,7 @@
   <button data-all="fYear">wszystkie</button> <button data-none="fYear">żadna</button>
 
   <p class="small">Umowa dotycząca kilku miejscowości liczy się w każdej z nich, więc suma po miejscowościach może przekraczać sumę całkowitą.</p>
+    </details>
 </aside>
 <main>
   <div id="summary"></div>
@@ -174,11 +197,11 @@ function aggregate(rows, dim, ser) {
 function color(i) { return COLORS[i % COLORS.length]; }
 
 function drawBar(a, W) {
-  const lw = 260, rh = 22, H = a.groups.length * rh + 30, max = Math.max(...a.groups.map(g => g.total), 1), cw = W - lw - 110;
+  const lw = Math.min(260, Math.round(W * 0.36)), mc = Math.floor(lw / 6.6), rh = 22, H = a.groups.length * rh + 30, max = Math.max(...a.groups.map(g => g.total), 1), cw = Math.max(W - lw - 95, 40);
   let s = `<svg width="${W}" height="${H}">`;
   a.groups.forEach((g, i) => {
     const y = i * rh + 5;
-    s += `<text x="${lw - 6}" y="${y + 14}" text-anchor="end">${esc(g.k.length > 40 ? g.k.slice(0, 38) + '…' : g.k)}</text>`;
+    s += `<text x="${lw - 6}" y="${y + 14}" text-anchor="end">${esc(g.k.length > mc ? g.k.slice(0, mc - 1) + '…' : g.k)}<title>${esc(g.k)}</title></text>`;
     let x = lw;
     a.serList.forEach((sk, si) => {
       const v = a.val(g.m.get(sk)); if (!v) return;
@@ -197,8 +220,10 @@ function drawBar(a, W) {
 }
 
 function drawPie(a, W) {
-  const R = 170, cx = 200, cy = 190, tot = a.groups.reduce((s, g) => s + g.total, 0) || 1;
-  let ang = -Math.PI / 2, s = `<svg width="${Math.min(W, 900)}" height="390">`;
+  const narrow = W < 600, R = narrow ? Math.min(150, W / 2 - 10) : 170, cx = narrow ? W / 2 : 200, cy = R + 10;
+  const lx = narrow ? 5 : 400, ly = narrow ? 2 * R + 30 : 10, nl = Math.min(a.groups.length, 24), lc = Math.floor((narrow ? W - 30 : 480) / 6.6);
+  const tot = a.groups.reduce((s, g) => s + g.total, 0) || 1;
+  let ang = -Math.PI / 2, s = `<svg width="${narrow ? W : Math.min(W, 900)}" height="${narrow ? ly + nl * 18 + 10 : 390}">`;
   a.groups.forEach((g, i) => {
     const frac = g.total / tot, a2 = ang + frac * 2 * Math.PI;
     const p = t => [cx + R * Math.cos(t), cy + R * Math.sin(t)];
@@ -206,7 +231,7 @@ function drawPie(a, W) {
     const path = frac >= 0.9999 ? `M${cx - R},${cy}a${R},${R} 0 1,0 ${2 * R},0a${R},${R} 0 1,0 ${-2 * R},0`
       : `M${cx},${cy}L${x1},${y1}A${R},${R} 0 ${frac > 0.5 ? 1 : 0},1 ${x2},${y2}Z`;
     s += `<path d="${path}" fill="${color(i)}" stroke="#fff" data-k="${esc(g.k)}" style="cursor:pointer"><title>${esc(g.k)}: ${fmt(g.total)} (${(frac * 100).toFixed(1)}%)</title></path>`;
-    if (i < 24) s += `<rect x="400" y="${10 + i * 15}" width="10" height="10" fill="${color(i)}"/><text x="415" y="${19 + i * 15}">${esc(g.k.slice(0, 45))} – ${(frac * 100).toFixed(1)}%</text>`;
+    if (i < 24) { const lh = narrow ? 18 : 15, t = `${g.k} – ${(frac * 100).toFixed(1)}%`; s += `<rect x="${lx}" y="${ly + i * lh}" width="10" height="10" fill="${color(i)}"/><text x="${lx + 15}" y="${ly + 9 + i * lh}">${esc(t.length > lc ? t.slice(0, lc - 1) + '…' : t)}</text>`; }
     ang = a2;
   });
   return s + '</svg>';
@@ -222,7 +247,7 @@ function drawLine(a, W) {
     const v = max * i / 4;
     s += `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#eaeef2"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end">${fmt(Math.round(v))}</text>`;
   }
-  const step = Math.ceil(n / 30);
+  const step = Math.ceil(n / Math.max(4, Math.floor(W / 35)));
   a.groups.forEach((g, i) => { if (i % step === 0) s += `<text transform="translate(${X(i)},${H - b + 14}) rotate(45)">${esc(g.k)}</text>`; });
   a.serList.forEach((sk, si) => {
     const pts = a.groups.map((g, i) => [X(i), Y(a.val(g.m.get(sk))), g, a.val(g.m.get(sk))]);
@@ -255,11 +280,12 @@ function renderTable(rows) {
   rows = [...rows].sort((x, y) => { const a = sk(x), b = sk(y); return (a < b ? -1 : a > b ? 1 : 0) * (sortDesc ? -1 : 1); });
   $('tbl').tHead.innerHTML = '<tr>' + cols.map(c => `<th data-c="${c[0]}">${c[1]}${sortCol === c[0] ? (sortDesc ? ' ▼' : ' ▲') : ''}</th>`).join('') + '</tr>';
   $('tbl').tHead.querySelectorAll('th').forEach(th => th.onclick = () => { sortDesc = sortCol === th.dataset.c ? !sortDesc : true; sortCol = th.dataset.c; renderTable(); });
-  $('tbl').tBodies[0].innerHTML = rows.slice(0, 300).map(d => `<tr><td>${d.dataZawarcia}</td><td><a href="https://rejestrumow.gov.pl/umowa/${d.idUmowy}" target="_blank">${esc(d.numerUmowy)}</a></td><td>${esc(d.przedmiot)}</td><td>${esc(d.kontrahent)}</td><td>${esc(d.kategoria)}</td><td>${esc(locs(d).join(', '))}</td><td class="num">${fmt(d.wartosc)}</td></tr>`).join('') +
+  $('tbl').tBodies[0].innerHTML = rows.slice(0, 300).map(d => `<tr><td data-l="Data">${d.dataZawarcia}</td><td data-l="Nr"><a href="https://rejestrumow.gov.pl/umowa/${d.idUmowy}" target="_blank">${esc(d.numerUmowy)}</a></td><td data-l="Przedmiot">${esc(d.przedmiot)}</td><td data-l="Kontrahent">${esc(d.kontrahent)}</td><td data-l="Kategoria">${esc(d.kategoria)}</td><td data-l="Miejscowość">${esc(locs(d).join(', '))}</td><td data-l="Wartość" class="num">${fmt(d.wartosc)} zł</td></tr>`).join('') +
     (rows.length > 300 ? `<tr><td colspan="7" class="small">… pokazano 300 z ${rows.length}</td></tr>` : '');
 }
 
 fillOptions();
+if (window.innerWidth <= 800) $('opts').open = false;
 ['type', 'dim', 'series', 'measure', 'topn', 'noGmina'].forEach(id => $(id).addEventListener('change', render));
 $('q').addEventListener('input', render);
 ['mergeKom', 'mergeMich'].forEach(id => $(id).addEventListener('change', () => { $('fLoc').innerHTML = ''; fillChecks(); render(); }));
@@ -269,7 +295,8 @@ document.querySelectorAll('[data-all],[data-none]').forEach(b => b.onclick = () 
   $(b.dataset.all || b.dataset.none).querySelectorAll('input').forEach(i => i.checked = !!b.dataset.all); render();
 });
 $('fLoc').addEventListener('change', render);
-window.addEventListener('resize', render);
+let lastW = window.innerWidth;
+window.addEventListener('resize', () => { if (window.innerWidth !== lastW) { lastW = window.innerWidth; render(); } });
 render();
 </script>
 </body>
